@@ -25,6 +25,12 @@ struct Cli {
 pub enum Command {
     /// Prepare MP3 files by setting genre tags based on folder names
     Prepare(PrepareArgs),
+    
+    /// Convert a WAV file to MP3 format
+    Convert(ConvertArgs),
+    
+    /// List metadata information from an MP3 file
+    Info(InfoArgs),
 }
 
 #[derive(Debug, Args)]
@@ -32,6 +38,24 @@ pub struct PrepareArgs {
     /// Path to the directory containing folders with MP3 files
     #[arg(short, long)]
     directory: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct ConvertArgs {
+    /// Path to the input WAV file
+    #[arg(short, long)]
+    input: PathBuf,
+    
+    /// Bitrate for MP3 encoding (e.g., 128, 192, 320)
+    #[arg(short, long, default_value = "320")]
+    bitrate: u32,
+}
+
+#[derive(Debug, Args)]
+pub struct InfoArgs {
+    /// Path to the MP3 file to read metadata from
+    #[arg(short, long)]
+    file: PathBuf,
 }
 
 fn main() {
@@ -75,6 +99,54 @@ fn main() {
                 }
                 Err(e) => {
                     eprintln!("Error reading directory: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        
+        Command::Convert(convert_args) => {
+            // Validate input file exists
+            if !convert_args.input.exists() {
+                eprintln!("Error: Input file '{}' does not exist", convert_args.input.display());
+                std::process::exit(1);
+            }
+            
+            // Validate input is a WAV file
+            if let Some(ext) = convert_args.input.extension() {
+                if ext.to_string_lossy().to_lowercase() != "wav" {
+                    eprintln!("Warning: Input file does not have .wav extension");
+                }
+            }
+            
+            // Create output path in same folder with same name, just .mp3 extension
+            let mut output_path = convert_args.input.clone();
+            output_path.set_extension("mp3");
+            
+            println!("Converting '{}' to '{}'...", convert_args.input.display(), output_path.display());
+            println!("Using bitrate: {}k", convert_args.bitrate);
+            
+            // Convert using ffmpeg
+            match convert_wav_to_mp3(&convert_args.input, &output_path, convert_args.bitrate) {
+                Ok(_) => println!("✓ Conversion successful!"),
+                Err(e) => {
+                    eprintln!("✗ Conversion failed: {}", e);
+                    std::process::exit(1);
+                }
+            }
+        }
+        
+        Command::Info(info_args) => {
+            // Validate input file exists
+            if !info_args.file.exists() {
+                eprintln!("Error: File '{}' does not exist", info_args.file.display());
+                std::process::exit(1);
+            }
+            
+            // Display metadata
+            match display_metadata(&info_args.file) {
+                Ok(_) => {},
+                Err(e) => {
+                    eprintln!("✗ Failed to read metadata: {}", e);
                     std::process::exit(1);
                 }
             }
@@ -125,6 +197,104 @@ fn update_mp3_genre(file_path: &PathBuf, genre: &str) -> Result<(), Box<dyn std:
     
     // Write the tag back to the file
     tag.write_to_path(file_path, id3::Version::Id3v24)?;
+    
+    Ok(())
+}
+
+fn convert_wav_to_mp3(input: &PathBuf, output: &PathBuf, bitrate: u32) -> Result<(), Box<dyn std::error::Error>> {
+    // Check if ffmpeg is installed
+    let ffmpeg_check = std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output();
+    
+    if ffmpeg_check.is_err() {
+        return Err("ffmpeg is not installed or not found in PATH. Please install ffmpeg to use this feature.".into());
+    }
+    
+    // Build the ffmpeg command
+    let output_result = std::process::Command::new("ffmpeg")
+        .arg("-i")
+        .arg(input.as_os_str())
+        .arg("-vn")  // No video
+        .arg("-ar")
+        .arg("44100")  // Audio sample rate
+        .arg("-ac")
+        .arg("2")  // Audio channels (stereo)
+        .arg("-b:a")
+        .arg(format!("{}k", bitrate))  // Bitrate
+        .arg("-y")  // Overwrite output file if it exists
+        .arg(output.as_os_str())
+        .output()?;
+    
+    if !output_result.status.success() {
+        let stderr = String::from_utf8_lossy(&output_result.stderr);
+        return Err(format!("ffmpeg conversion failed: {}", stderr).into());
+    }
+    
+    Ok(())
+}
+
+fn display_metadata(file_path: &PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    // Read the tag from the file
+    let tag = Tag::read_from_path(file_path)?;
+    
+    println!("Metadata for: {}", file_path.display());
+    println!("{}", "=".repeat(60));
+    
+    // Display common metadata fields
+    if let Some(title) = tag.title() {
+        println!("Title:       {}", title);
+    }
+    
+    if let Some(artist) = tag.artist() {
+        println!("Artist:      {}", artist);
+    }
+    
+    if let Some(album) = tag.album() {
+        println!("Album:       {}", album);
+    }
+    
+    if let Some(album_artist) = tag.album_artist() {
+        println!("Album Artist: {}", album_artist);
+    }
+    
+    if let Some(genre) = tag.genre() {
+        println!("Genre:       {}", genre);
+    }
+    
+    if let Some(year) = tag.year() {
+        println!("Year:        {}", year);
+    }
+    
+    if let Some(track) = tag.track() {
+        if let Some(total_tracks) = tag.total_tracks() {
+            println!("Track:       {}/{}", track, total_tracks);
+        } else {
+            println!("Track:       {}", track);
+        }
+    }
+    
+    if let Some(disc) = tag.disc() {
+        if let Some(total_discs) = tag.total_discs() {
+            println!("Disc:        {}/{}", disc, total_discs);
+        } else {
+            println!("Disc:        {}", disc);
+        }
+    }
+    
+    if let Some(duration) = tag.duration() {
+        let minutes = duration / 60;
+        let seconds = duration % 60;
+        println!("Duration:    {}:{:02}", minutes, seconds);
+    }
+    
+    // Display picture information if available
+    let pictures: Vec<_> = tag.pictures().collect();
+    if !pictures.is_empty() {
+        println!("Pictures:    {} embedded image(s)", pictures.len());
+    }
+    
+    println!("{}", "=".repeat(60));
     
     Ok(())
 }
