@@ -1,57 +1,83 @@
-use clap::Parser;
+use clap::{Args, Parser, Subcommand, builder::{Styles, styling::AnsiColor}};
 use std::path::PathBuf;
 use id3::{Tag, TagLike};
+
+fn styles() -> clap::builder::Styles {
+    Styles::styled()
+        .header(AnsiColor::Yellow.on_default())
+        .usage(AnsiColor::Green.on_default())
+        .literal(AnsiColor::Magenta.on_default())
+        .placeholder(AnsiColor::Cyan.on_default())
+        .valid(AnsiColor::Green.on_default())
+}
 
 #[derive(Parser)]
 #[command(name = "mp3")]
 #[command(about = "A CLI tool that sets MP3 genre tags to folder names")]
 #[command(version)]
-struct Args {
-    /// Path to the directory containing folders
-    #[arg(required = true)]
+#[command(styles = styles())]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Prepare MP3 files by setting genre tags based on folder names
+    Prepare(PrepareArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PrepareArgs {
+    /// Path to the directory containing folders with MP3 files
+    #[arg(short, long)]
     directory: PathBuf,
 }
 
 fn main() {
-    let args = Args::parse();
+    let args = Cli::parse();
     
-    println!("Processing directory: {}", args.directory.display());
-    
-    // Check if the path exists and is a directory
-    if !args.directory.exists() {
-        eprintln!("Error: Directory '{}' does not exist", args.directory.display());
-        std::process::exit(1);
-    }
-    
-    if !args.directory.is_dir() {
-        eprintln!("Error: '{}' is not a directory", args.directory.display());
-        std::process::exit(1);
-    }
-    
-    // Iterate through each subdirectory
-    match std::fs::read_dir(&args.directory) {
-        Ok(entries) => {
-            for entry in entries {
-                match entry {
-                    Ok(entry) => {
-                        let path = entry.path();
-                        
-                        // Only process directories
-                        if path.is_dir() {
-                            let folder_name = path.file_name().unwrap_or_default().to_string_lossy();
-                            println!("Processing folder: {}", folder_name);
-                            
-                            // Process MP3 files in this directory
-                            process_mp3_files_in_directory(&path, &folder_name);
+    match args.command {
+        Command::Prepare(prepare_args) => {
+            println!("Processing directory: {}", prepare_args.directory.display());
+            
+            // Check if the path exists and is a directory
+            if !prepare_args.directory.exists() {
+                eprintln!("Error: Directory '{}' does not exist", prepare_args.directory.display());
+                std::process::exit(1);
+            }
+            
+            if !prepare_args.directory.is_dir() {
+                eprintln!("Error: '{}' is not a directory", prepare_args.directory.display());
+                std::process::exit(1);
+            }
+            
+            // Iterate through each subdirectory
+            match std::fs::read_dir(&prepare_args.directory) {
+                Ok(entries) => {
+                    for entry in entries {
+                        match entry {
+                            Ok(entry) => {
+                                let path = entry.path();
+                                
+                                // Only process directories
+                                if path.is_dir() {
+                                    let folder_name = path.file_name().unwrap_or_default().to_string_lossy();
+                                    println!("Processing folder: {}", folder_name);
+                                    
+                                    // Process MP3 files in this directory
+                                    process_mp3_files_in_directory(&path, &folder_name);
+                                }
+                            }
+                            Err(e) => eprintln!("Error reading entry: {}", e),
                         }
                     }
-                    Err(e) => eprintln!("Error reading entry: {}", e),
+                }
+                Err(e) => {
+                    eprintln!("Error reading directory: {}", e);
+                    std::process::exit(1);
                 }
             }
-        }
-        Err(e) => {
-            eprintln!("Error reading directory: {}", e);
-            std::process::exit(1);
         }
     }
 }
