@@ -12,8 +12,8 @@ fn styles() -> clap::builder::Styles {
 }
 
 #[derive(Parser)]
-#[command(name = "mp3")]
-#[command(about = "A CLI tool that sets MP3 genre tags to folder names")]
+#[command(name = "library-manager")]
+#[command(about = "A CLI tool for managing music libraries and audio files")]
 #[command(version)]
 #[command(styles = styles())]
 struct Cli {
@@ -211,15 +211,10 @@ fn convert_wav_to_mp3(input: &PathBuf, output: &PathBuf, bitrate: u32) -> Result
         return Err("ffmpeg is not installed or not found in PATH. Please install ffmpeg to use this feature.".into());
     }
     
-    // Build the ffmpeg command
+    // Build the ffmpeg command - let ffmpeg auto-detect WAV properties
     let output_result = std::process::Command::new("ffmpeg")
         .arg("-i")
         .arg(input.as_os_str())
-        .arg("-vn")  // No video
-        .arg("-ar")
-        .arg("44100")  // Audio sample rate
-        .arg("-ac")
-        .arg("2")  // Audio channels (stereo)
         .arg("-b:a")
         .arg(format!("{}k", bitrate))  // Bitrate
         .arg("-y")  // Overwrite output file if it exists
